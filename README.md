@@ -26,7 +26,7 @@ generar("Valverde", motor="python", ancho=5000, ancho_cm=60)
 ```
 
 Opciones útiles de `generar`: `titulo`, `subtitulo`, `region`, `autor`, `dem` (`cop30`, `gem15`, `terrarium`), `anio` (2017–2024),
-`escala` (denominador fijo), `carreteras/rios/poblados/urbano/agua` (`True`/`False`), `max_poblados`, `gamma` (más bajo = más
+`escala` (denominador fijo), `carreteras/rios/poblados/urbano/agua` (`True`/`False`), `picos` (número de picos a rotular, 0 = apagado; cimas de GeoNames), `max_poblados`, `gamma` (más bajo = más
 amarillo y pardo), `min_urbano_ha`, `exageracion`, `azimut`, `elevacion`.
 
 ## Motores de relieve
@@ -42,6 +42,7 @@ amarillo y pardo), `min_urbano_ha`, `exageracion`, `azimut`, `elevacion`.
 - **Zonas urbanas y agua:** Esri Land Cover 10 m (clases «área construida» y «agua»), limpiadas y suavizadas.
 - **Carreteras, ríos y poblados:** Overture Maps Foundation (transportation, base/water, divisions), leídas con DuckDB desde S3.
   Se guardan en caché por provincia en `datos_atlas/`.
+- **Picos (opcionales):** cimas de GeoNames (`picos=N`, o la casilla «Picos» del panel), con triángulo, nombre y altitud.
 - **Límites:** IGN-RD, División Político-Administrativa 2023 (`provincias.gpkg`, incluido).
 - **Tipografías:** Fira Sans y Liberation Serif (licencia OFL, en `fuentes/`).
 

@@ -211,7 +211,7 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
             ign=True, ancho=5000, formato=(5, 4), motor="python", blender=None, muestras=48, gpu=False, ancho_render=3600,
             azimut=315, elevacion=26, exageracion=None, exageracion_py=None, sol=4.2, ambiente=0.75,
             titulo=None, subtitulo=None, region=None, autor="Claude", ancho_cm=60, escala=None,
-            carreteras=True, rios=True, poblados=True, urbano=True, agua=True, min_urbano_ha=2.5, max_poblados=140,
+            carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, min_urbano_ha=2.5, max_poblados=140,
             gamma=0.72, calidad=93, reutilizar_render=False, mostrar=False):
     """Genera el mapa Atlas de `provincia` y devuelve la ruta del JPG.
 
@@ -323,6 +323,8 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
     dr = ImageDraw.Draw(lienzo)
 
     ocupado = []
+
+    def choca(b): return any(not (b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3]) for o in ocupado)
     # ---- nombres de ríos (cursiva, siguiendo la corriente) ----
     if rios_:
         from shapely.ops import linemerge, unary_union
@@ -375,7 +377,6 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
             fuentes.append("Overture Maps Foundation")
             niveles = {0: ("SemiBold", 54, True), 1: ("Bold", 40, True), 2: ("SemiBold", 28, False), 3: ("Regular", 21, False)}
             halo = (250, 246, 233)
-            def choca(b): return any(not (b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3]) for o in ocupado)
             rd = {0: 8, 1: 7, 2: 6, 3: 3.6}
             vistos = []                                                  # Overture repite nombres (localidad + distrito): se conserva el de mayor rango
             for q in sorted(pts, key=lambda q: (q[1], q[0])):
@@ -411,6 +412,31 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
                 if colocados >= max_poblados: break
             print(f"  poblados rotulados: {colocados} de {len(pts)}")
 
+    # ---- picos (triángulo + nombre y altitud), después de los poblados ----
+    if picos:
+        import capas_geo as cg
+        cim = cg.cimas(geom, carpeta_datos, picos)
+        if cim:
+            fuentes.append("GeoNames")
+            fo = _fuente("SemiBold", 27 * u); col_p = (82, 42, 24); halo = (250, 246, 233); n_p = 0
+            for nom, alt, x, y in cim:
+                px_, py_ = P(x, y); px_ += ox; py_ += oy; r = 13 * u
+                texto = _partir(nom, 20) + (f"\n{int(alt):,} m".replace(",", " ") if alt else "")
+                sw = max(2, int(fo.size * 0.16))
+                bb = dr.multiline_textbbox((0, 0), texto, font=fo, spacing=int(2 * u), stroke_width=sw)
+                tw, th = bb[2] - bb[0], bb[3] - bb[1]; g = r + 8 * u; pad = 2 * u
+                opciones = [(px_ + g, py_ - th / 2), (px_ - g - tw, py_ - th / 2), (px_ - tw / 2, py_ - g - th), (px_ - tw / 2, py_ + g),
+                            (px_ + g * 0.6, py_ - g - th), (px_ + g * 0.6, py_ + g * 0.6), (px_ - g * 0.6 - tw, py_ - g - th), (px_ - g * 0.6 - tw, py_ + g * 0.6)]
+                for (tx_, ty_) in opciones:
+                    b = (tx_ - pad, ty_ - pad, tx_ + tw + pad, ty_ + th + pad)
+                    if b[0] < 0.30 * CW or b[2] > CW - 10 or b[1] < 10 or b[3] > CH - 10 or choca(b): continue
+                    ocupado.append(b); ocupado.append((px_ - r, py_ - r, px_ + r, py_ + r))
+                    dr.multiline_text((tx_ - bb[0], ty_ - bb[1]), texto, font=fo, fill=col_p, spacing=int(2 * u), stroke_width=sw, stroke_fill=halo)
+                    for kk, cc_ in ((1.5, halo), (1.0, (30, 16, 10))):
+                        dr.polygon([(px_, py_ - r * kk), (px_ - r * 0.95 * kk, py_ + r * 0.7 * kk), (px_ + r * 0.95 * kk, py_ + r * 0.7 * kk)], fill=cc_)
+                    n_p += 1; break
+            print(f"  picos rotulados: {n_p} de {len(cim)}")
+
     # ---- columna tipográfica ----
     cx0 = int(0.065 * CW); colw = int(0.255 * CW)
     reg = region if region is not None else region_de(provincia)
@@ -420,9 +446,9 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
     cursor = 0.905 * CH
     # créditos
     dem_txt = mc.nombre_dem(dem)
-    fu_txt = "Overture Maps Foundation" if fuentes else "OpenStreetMap"
+    fu_txt = "Overture Maps Foundation" if "Overture Maps Foundation" in fuentes else "OpenStreetMap"
     cred = (f"{relieve_txt} {dem_txt}. Color hipsométrico propio; zonas urbanas de Esri Land Cover {anio}; carreteras, ríos y topónimos de "
-            f"{fu_txt}. Límite: {'IGN-RD, División Político-Administrativa 2023' if ign else 'OpenStreetMap'}. Elaborado por {autor}.")
+            f"{fu_txt}{'; cimas de GeoNames' if 'GeoNames' in fuentes else ''}. Límite: {'IGN-RD, División Político-Administrativa 2023' if ign else 'OpenStreetMap'}. Elaborado por {autor}.")
     fc = _fuente("Regular", 22 * u); lin = _envolver(cred, fc, colw, dr)
     hl = int(31 * u); y_c = cursor - len(lin) * hl
     for i, l in enumerate(lin): dr.text((cx0, y_c + i * hl), l, font=fc, fill=(96, 86, 76))
@@ -480,7 +506,8 @@ if __name__ == "__main__":
     ap.add_argument("--muestras", type=int, default=48); ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--ancho-render", type=int, default=3600); ap.add_argument("--osm", action="store_true", help="límite de OpenStreetMap en vez de IGN")
     ap.add_argument("--reutilizar-render", action="store_true", help="no vuelve a renderizar si ya hay un render de Blender guardado")
+    ap.add_argument("--picos", type=int, default=0, help="cuántos picos rotular (GeoNames)")
     ap.add_argument("--escala", type=int, help="denominador de la escala (p. ej. 100000)"); ap.add_argument("--autor", default="Claude")
     a = ap.parse_args()
     generar(a.provincia, a.salida, dem=a.dem, ancho=a.ancho, motor=a.motor, blender=a.blender, muestras=a.muestras, gpu=a.gpu,
-            ancho_render=a.ancho_render, ign=not a.osm, escala=a.escala, autor=a.autor, reutilizar_render=a.reutilizar_render)
+            ancho_render=a.ancho_render, ign=not a.osm, escala=a.escala, autor=a.autor, picos=a.picos, reutilizar_render=a.reutilizar_render)

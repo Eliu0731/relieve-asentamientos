@@ -32,7 +32,7 @@ def nombre_gpu():
 
 def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buena (5000 px)", titulo=None, subtitulo=None, autor=None,
                 blender=None, gpu=False, carpeta="salidas_atlas", trabajo="trabajo_atlas", carpeta_datos="datos_atlas", progreso=None,
-                carreteras=True, rios=True, poblados=True, urbano=True, agua=True, max_poblados=140, ancho_cm=60, escala=None):
+                carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, max_poblados=140, ancho_cm=60, escala=None):
     """Genera UN mapa Atlas y devuelve la ruta del JPG."""
     import mapa_atlas as ma, mapa_cobertura as mc
     P = progreso or (lambda f, t="": None)
@@ -42,7 +42,7 @@ def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buen
     P(0.08, "Descargando cobertura, relieve, carreteras y poblados (la primera vez tarda; después queda en caché)…")
     ma.generar(provincia, salida=sal, trabajo=trabajo, carpeta_datos=carpeta_datos, anio=anio, dem=dem, ancho=ancho, motor=motor, blender=blender,
                muestras=muestras, gpu=gpu, ancho_render=ancho_r, titulo=titulo or None, subtitulo=subtitulo or None, autor=autor or "Claude",
-               carreteras=carreteras, rios=rios, poblados=poblados, urbano=urbano, agua=agua, max_poblados=max_poblados, ancho_cm=ancho_cm,
+               carreteras=carreteras, rios=rios, poblados=poblados, picos=picos, urbano=urbano, agua=agua, max_poblados=max_poblados, ancho_cm=ancho_cm,
                escala=escala, mostrar=False)
     P(1.0, "Listo"); return sal
 
@@ -64,6 +64,11 @@ def mostrar(carpeta="salidas_atlas"):
     cb_car = W.Checkbox(value=True, description="Carreteras", indent=False); cb_rio = W.Checkbox(value=True, description="Ríos", indent=False)
     cb_pob = W.Checkbox(value=True, description="Poblados", indent=False); cb_urb = W.Checkbox(value=True, description="Zonas urbanas", indent=False)
     cb_agu = W.Checkbox(value=True, description="Agua (lagos, embalses)", indent=False)
+    cb_pic = W.Checkbox(value=False, description="Picos", indent=False)
+    n_pic = W.BoundedIntText(value=5, min=1, max=20, description="cuántos", layout=W.Layout(width="150px"), style={"description_width": "60px"})
+    n_pic.layout.display = "none"
+    def cambia_pic(_): n_pic.layout.display = "" if cb_pic.value else "none"
+    cb_pic.observe(cambia_pic, names="value")
     n_pob = W.BoundedIntText(value=140, min=10, max=400, description="máx. poblados", layout=W.Layout(width="210px"), style={"description_width": "100px"})
     n_cm = W.BoundedIntText(value=60, min=20, max=200, description="ancho impresión (cm)", layout=W.Layout(width="260px"), style={"description_width": "150px"})
     cb_gpu = W.Checkbox(value=bool(estado["gpu"]), description="Usar GPU si hay (Blender)", indent=False, disabled=not estado["gpu"])
@@ -109,7 +114,7 @@ def mostrar(carpeta="salidas_atlas"):
                 print(f"Generando el mapa Atlas de {dd_prov.label} ({dd_anio.value})…")
                 sal = generar_una(prov, tb_motor.value, dd_anio.value, dd_dem.value, dd_cal.value, t_tit.value.strip() or None, t_sub.value.strip() or None,
                                   t_aut.value.strip() or None, blender=estado["blender"], gpu=bool(cb_gpu.value and estado["gpu"]), carpeta=carpeta, progreso=prog,
-                                  carreteras=cb_car.value, rios=cb_rio.value, poblados=cb_pob.value, urbano=cb_urb.value, agua=cb_agu.value,
+                                  carreteras=cb_car.value, rios=cb_rio.value, poblados=cb_pob.value, picos=(n_pic.value if cb_pic.value else 0), urbano=cb_urb.value, agua=cb_agu.value,
                                   max_poblados=n_pob.value, ancho_cm=n_cm.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
@@ -131,7 +136,7 @@ def mostrar(carpeta="salidas_atlas"):
     panel = W.VBox([W.HTML("<h3>Mapas Atlas de provincias</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia, el motor de relieve y las capas, y pulsa "
                            "<b>Generar mapa</b>. Puedes cambiar de provincia y repetir; los datos se guardan en caché.</div>"),
                     dd_prov, tb_motor, dd_cal, W.HBox([dd_anio]), dd_dem, t_tit, t_sub, t_aut,
-                    W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (datos de Overture Maps y Esri Land Cover):</span>"),
-                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu, cb_desc]), html_gpu,
+                    W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (Overture Maps, Esri Land Cover y GeoNames para picos):</span>"),
+                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu, cb_desc]), html_gpu,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel); return dict(provincia=dd_prov, motor=tb_motor, generar=generar, panel=panel)
