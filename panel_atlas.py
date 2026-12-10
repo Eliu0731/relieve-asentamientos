@@ -1,0 +1,137 @@
+"""Panel interactivo (ipywidgets) para Colab: elegir la provincia de una lista y generar su mapa Atlas.
+
+    import panel_atlas as pa
+    pa.mostrar()
+
+Motor de relieve: «Python» (rápido, sombreado propio) o «Blender (Cycles)», que da las sombras más realistas pero tarda más.
+Los límites son los oficiales del IGN (provincias.gpkg)."""
+import os, subprocess, time, traceback
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+LIMITES = os.path.join(AQUI, "provincias.gpkg")
+DEMS = {"Copernicus GLO-30 (30 m)": "cop30", "GEM-15 de Google (15 m, más detalle)": "gem15", "SRTM / Terrarium (~19 m)": "terrarium"}
+# etiqueta -> (ancho del lienzo en px, ancho del render de Blender, muestras de Blender)
+CALIDAD = {"borrador (3000 px)": (3000, 1800, 12), "buena (5000 px)": (5000, 3000, 32), "impresión 60 cm (7200 px)": (7200, 4200, 48)}
+ANIOS = list(range(2024, 2016, -1))
+
+
+def provincias():
+    """Lista [(etiqueta, valor)] de las provincias del IGN, en orden alfabético."""
+    from pyogrio import read_dataframe
+    d = read_dataframe(LIMITES, read_geometry=False)
+    nombres = sorted(set(str(v) for v in d["TOPONIMIA"]), key=lambda s: s.lower())
+    return [(n.title().replace(" De ", " de ").replace(" Del ", " del "), n) for n in nombres]
+
+
+def nombre_gpu():
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=10)
+        return r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else None
+    except Exception: return None
+
+
+def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buena (5000 px)", titulo=None, subtitulo=None, autor=None,
+                blender=None, gpu=False, carpeta="salidas_atlas", trabajo="trabajo_atlas", carpeta_datos="datos_atlas", progreso=None,
+                carreteras=True, rios=True, poblados=True, urbano=True, agua=True, max_poblados=140, ancho_cm=60, escala=None):
+    """Genera UN mapa Atlas y devuelve la ruta del JPG."""
+    import mapa_atlas as ma, mapa_cobertura as mc
+    P = progreso or (lambda f, t="": None)
+    os.makedirs(carpeta, exist_ok=True)
+    ancho, ancho_r, muestras = CALIDAD.get(calidad, CALIDAD["buena (5000 px)"])
+    sal = os.path.join(carpeta, f"atlas_{mc._slug(provincia)}.jpg")
+    P(0.08, "Descargando cobertura, relieve, carreteras y poblados (la primera vez tarda; después queda en caché)…")
+    ma.generar(provincia, salida=sal, trabajo=trabajo, carpeta_datos=carpeta_datos, anio=anio, dem=dem, ancho=ancho, motor=motor, blender=blender,
+               muestras=muestras, gpu=gpu, ancho_render=ancho_r, titulo=titulo or None, subtitulo=subtitulo or None, autor=autor or "Claude",
+               carreteras=carreteras, rios=rios, poblados=poblados, urbano=urbano, agua=agua, max_poblados=max_poblados, ancho_cm=ancho_cm,
+               escala=escala, mostrar=False)
+    P(1.0, "Listo"); return sal
+
+
+def mostrar(carpeta="salidas_atlas"):
+    import ipywidgets as W
+    from IPython.display import display, Image as IPImage, clear_output
+    estado = dict(blender=None, gpu=nombre_gpu())
+    est = {"description_width": "120px"}; ancho = W.Layout(width="440px")
+    dd_prov = W.Dropdown(options=provincias(), description="Provincia", layout=ancho, style=est)
+    tb_motor = W.ToggleButtons(options=[("Relieve rápido (Python)", "python"), ("Relieve con Blender (Cycles)", "blender")], description="Motor",
+                               style={"description_width": "120px", "button_width": "210px"})
+    dd_cal = W.Dropdown(options=list(CALIDAD), value="buena (5000 px)", description="Calidad", layout=ancho, style=est)
+    dd_anio = W.Dropdown(options=ANIOS, value=2024, description="Año (Esri)", layout=W.Layout(width="260px"), style=est)
+    dd_dem = W.Dropdown(options=list(DEMS.items()), value="cop30", description="Relieve (DEM)", layout=ancho, style=est)
+    t_tit = W.Text(value="", description="Título", placeholder="vacío = nombre de la provincia", layout=ancho, style=est)
+    t_sub = W.Text(value="", description="Subtítulo", placeholder="vacío = «PROVINCIA · REGIÓN …»", layout=ancho, style=est)
+    t_aut = W.Text(value="", description="Elaborado por", placeholder="vacío = Claude", layout=ancho, style=est)
+    cb_car = W.Checkbox(value=True, description="Carreteras", indent=False); cb_rio = W.Checkbox(value=True, description="Ríos", indent=False)
+    cb_pob = W.Checkbox(value=True, description="Poblados", indent=False); cb_urb = W.Checkbox(value=True, description="Zonas urbanas", indent=False)
+    cb_agu = W.Checkbox(value=True, description="Agua (lagos, embalses)", indent=False)
+    n_pob = W.BoundedIntText(value=140, min=10, max=400, description="máx. poblados", layout=W.Layout(width="210px"), style={"description_width": "100px"})
+    n_cm = W.BoundedIntText(value=60, min=20, max=200, description="ancho impresión (cm)", layout=W.Layout(width="260px"), style={"description_width": "150px"})
+    cb_gpu = W.Checkbox(value=bool(estado["gpu"]), description="Usar GPU si hay (Blender)", indent=False, disabled=not estado["gpu"])
+    cb_desc = W.Checkbox(value=True, description="Descargar al terminar", indent=False)
+    html_gpu = W.HTML(f"<span style='font:12px sans-serif;color:#2a7'>GPU detectada: {estado['gpu']}</span>" if estado["gpu"] else
+                      "<span style='font:12px sans-serif;color:#a60'>Sin GPU en esta sesión (Entorno de ejecución → Cambiar tipo de entorno → GPU T4): Blender irá por CPU, más lento.</span>")
+    b_gen = W.Button(description="Generar mapa", button_style="primary", icon="map", layout=W.Layout(width="200px"))
+    barra = W.FloatProgress(value=0, min=0, max=1, description="Progreso", bar_style="info", layout=W.Layout(width="520px"), style=est)
+    etq = W.HTML("<span style='font:12px sans-serif;color:#555'>En espera</span>")
+    out = W.Output()
+    hist = W.Dropdown(options=[], description="Ya generados", layout=W.Layout(width="520px"), style=est)
+    b_redesc = W.Button(description="Descargar", icon="download", layout=W.Layout(width="130px"))
+
+    def prog(f, t=""):
+        barra.value = max(0.0, min(1.0, f)); etq.value = f"<span style='font:12px sans-serif;color:#333'><b>{int(barra.value * 100)} %</b> · {t}</span>"
+
+    def cambia_motor(_):
+        cb_gpu.layout.display = html_gpu.layout.display = "" if tb_motor.value == "blender" else "none"
+    tb_motor.observe(cambia_motor, names="value"); cambia_motor(None)
+
+    def descargar(arch):
+        try:
+            from google.colab import files
+            for a in arch:
+                if os.path.exists(a): files.download(a)
+        except ImportError: print("(fuera de Colab: los archivos quedan en", os.path.abspath(carpeta), ")")
+
+    def refrescar_hist():
+        hist.options = sorted(f for f in os.listdir(carpeta) if f.endswith((".png", ".jpg")) and not f.startswith("_")) if os.path.isdir(carpeta) else []
+
+    def generar(_):
+        b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
+        with out:
+            clear_output(); prov, t0 = dd_prov.value, time.time()
+            try:
+                if tb_motor.value == "blender" and estado.get("blender") is None:
+                    try:
+                        import bpy  # noqa: F401
+                        estado["blender"] = "auto"
+                    except ImportError:
+                        import mapa_blender as mb
+                        print("Instalando Blender (una sola vez por sesión, ≈1 min)…"); estado["blender"] = mb.instalar_blender()
+                print(f"Generando el mapa Atlas de {dd_prov.label} ({dd_anio.value})…")
+                sal = generar_una(prov, tb_motor.value, dd_anio.value, dd_dem.value, dd_cal.value, t_tit.value.strip() or None, t_sub.value.strip() or None,
+                                  t_aut.value.strip() or None, blender=estado["blender"], gpu=bool(cb_gpu.value and estado["gpu"]), carpeta=carpeta, progreso=prog,
+                                  carreteras=cb_car.value, rios=cb_rio.value, poblados=cb_pob.value, urbano=cb_urb.value, agua=cb_agu.value,
+                                  max_poblados=n_pob.value, ancho_cm=n_cm.value)
+                from PIL import Image
+                Image.MAX_IMAGE_PIXELS = None
+                im = Image.open(sal); im.thumbnail((1400, 1200)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
+                print(f"Listo en {(time.time() - t0) / 60:.1f} min: {os.path.basename(sal)}")
+                refrescar_hist(); barra.bar_style = "success"; prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min")
+                if cb_desc.value: descargar([sal])
+            except BaseException as e:
+                if isinstance(e, KeyboardInterrupt): raise
+                barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
+                print("Falló:", repr(e)[:300]); traceback.print_exc()
+        b_gen.disabled = False
+    b_gen.on_click(generar)
+
+    def redescargar(_):
+        with out:
+            if hist.value: descargar([os.path.join(carpeta, hist.value)])
+    b_redesc.on_click(redescargar); refrescar_hist()
+    panel = W.VBox([W.HTML("<h3>Mapas Atlas de provincias</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia, el motor de relieve y las capas, y pulsa "
+                           "<b>Generar mapa</b>. Puedes cambiar de provincia y repetir; los datos se guardan en caché.</div>"),
+                    dd_prov, tb_motor, dd_cal, W.HBox([dd_anio]), dd_dem, t_tit, t_sub, t_aut,
+                    W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (datos de Overture Maps y Esri Land Cover):</span>"),
+                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu, cb_desc]), html_gpu,
+                    b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
+    display(panel); return dict(provincia=dd_prov, motor=tb_motor, generar=generar, panel=panel)

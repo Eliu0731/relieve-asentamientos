@@ -1,0 +1,12 @@
+numpy
+scipy
+pillow
+shapely>=2
+pyproj
+rasterio
+pyogrio
+httpx
+duckdb
+ipywidgets
+# opcional, para el motor Blender (Python 3.11 o 3.13); si no, el panel descarga Blender portable
+# bpy

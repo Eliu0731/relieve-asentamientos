@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+trabajo_atlas/
+datos_atlas/
+salidas_atlas/
+blender_portable/
+valverde_py.jpg
+valverde_bl.jpg
+.ipynb_checkpoints/
