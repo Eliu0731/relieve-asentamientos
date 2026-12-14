@@ -1,5 +1,7 @@
 # Mapas Atlas de provincias de la República Dominicana
 
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Eliu0731/relieve-asentamientos/blob/main/mapas_atlas_colab.ipynb)
+
 Mapas de estilo «atlas» para cualquier provincia: relieve a color hipsométrico (de verde a pardo), zonas urbanas en naranja,
 carreteras, ríos y poblados jerarquizados (ciudad, pueblo, aldea, paraje), sobre papel crema con título serif, doble barra de
 escala (km y millas), escala numérica y créditos. **Solo cambia el nombre de la provincia.**
@@ -8,7 +10,7 @@ escala (km y millas), escala numérica y créditos. **Solo cambia el nombre de l
 
 ## Uso rápido
 
-En Google Colab: abre `mapas_atlas_colab.ipynb`, ejecuta las celdas y elige la provincia en la lista desplegable.
+En Google Colab: pulsa el botón **Abrir en Colab** de arriba (abre `mapas_atlas_colab.ipynb`), ejecuta las celdas y elige la provincia en la lista desplegable.
 
 En terminal:
 
