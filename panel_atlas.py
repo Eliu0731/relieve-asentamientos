@@ -6,7 +6,7 @@ Nada se genera al mostrar el panel: el mapa se hace solo al pulsar «Generar map
 
 Motor de relieve: «Python» (rápido, sombreado propio) o «Blender (Cycles)», que da las sombras más realistas pero tarda más.
 Los límites son los oficiales del IGN (provincias.gpkg)."""
-import os, subprocess, time, traceback
+import os, subprocess, threading, time, traceback
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 LIMITES = os.path.join(AQUI, "provincias.gpkg")
@@ -29,6 +29,19 @@ def nombre_gpu():
         r = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=10)
         return r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else None
     except Exception: return None
+
+
+def uso_gpu():
+    """(uso %, memoria usada GB, memoria total GB) de la GPU según nvidia-smi, o None si no hay GPU."""
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=5)
+        u, mu, mt = [float(v) for v in r.stdout.strip().splitlines()[0].split(",")]
+        return u, mu / 1024, mt / 1024
+    except Exception: return None
+
+
+AZUL = "#1a73e8"
 
 
 def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buena (5000 px)", titulo=None, subtitulo=None, autor=None,
@@ -75,6 +88,11 @@ def mostrar(carpeta="salidas_atlas"):
     cb_gpu = W.Checkbox(value=bool(estado["gpu"]), description="Usar GPU si hay (Blender)", indent=False, disabled=not estado["gpu"])
     html_gpu = W.HTML(f"<span style='font:12px sans-serif;color:#2a7'>GPU detectada: {estado['gpu']}</span>" if estado["gpu"] else
                       "<span style='font:12px sans-serif;color:#a60'>Sin GPU en esta sesión (Entorno de ejecución → Cambiar tipo de entorno → GPU T4): Blender irá por CPU, más lento.</span>")
+    # Indicador azul del uso de la GPU (solo con Blender y si la sesión tiene GPU): se actualiza cada segundo mientras se genera
+    barra_gpu = W.FloatProgress(value=0, min=0, max=100, description="Uso de GPU", bar_style="info", layout=W.Layout(width="520px"),
+                                style={"description_width": "120px", "bar_color": AZUL})
+    etq_gpu = W.HTML(f"<span style='font:12px sans-serif;color:{AZUL}'>GPU en reposo</span>")
+    caja_gpu = W.VBox([barra_gpu, etq_gpu])
     b_gen = W.Button(description="Generar mapa", button_style="primary", icon="map", layout=W.Layout(width="200px"))
     barra = W.FloatProgress(value=0, min=0, max=1, description="Progreso", bar_style="info", layout=W.Layout(width="520px"), style=est)
     etq = W.HTML("<span style='font:12px sans-serif;color:#555'>En espera</span>")
@@ -87,7 +105,19 @@ def mostrar(carpeta="salidas_atlas"):
 
     def cambia_motor(_):
         cb_gpu.layout.display = html_gpu.layout.display = "" if tb_motor.value == "blender" else "none"
+        caja_gpu.layout.display = "" if tb_motor.value == "blender" and estado["gpu"] else "none"
     tb_motor.observe(cambia_motor, names="value"); cambia_motor(None)
+
+    def vigilar_gpu(parar, pico):
+        """Hilo: lee nvidia-smi cada segundo y pinta el uso en la barra azul hasta que `parar` se activa."""
+        nombre = estado["gpu"] or "GPU"
+        while not parar.is_set():
+            u = uso_gpu()
+            if u:
+                pico[0] = max(pico[0], u[0]); barra_gpu.value = u[0]
+                etq_gpu.value = (f"<span style='font:12px sans-serif;color:{AZUL}'><b>{nombre} en uso: {u[0]:.0f} %</b> · memoria {u[1]:.1f} / {u[2]:.1f} GB"
+                                 f" · máximo {pico[0]:.0f} %</span>")
+            parar.wait(1.0)
 
     def descargar(arch):
         try:
@@ -106,6 +136,9 @@ def mostrar(carpeta="salidas_atlas"):
 
     def generar(_):
         b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
+        parar, pico, hilo = threading.Event(), [0.0], None
+        if tb_motor.value == "blender" and estado["gpu"] and cb_gpu.value:
+            hilo = threading.Thread(target=vigilar_gpu, args=(parar, pico), daemon=True); hilo.start()
         with out:
             clear_output(); prov, t0 = dd_prov.value, time.time()
             try:
@@ -131,6 +164,10 @@ def mostrar(carpeta="salidas_atlas"):
                 if isinstance(e, KeyboardInterrupt): raise
                 barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
                 print("Falló:", repr(e)[:300]); traceback.print_exc()
+            finally:
+                if hilo:
+                    parar.set(); hilo.join(3); barra_gpu.value = 0
+                    etq_gpu.value = f"<span style='font:12px sans-serif;color:{AZUL}'>GPU en reposo · uso máximo durante el render: <b>{pico[0]:.0f} %</b></span>"
         b_gen.disabled = False
     b_gen.on_click(generar)
 
@@ -142,6 +179,6 @@ def mostrar(carpeta="salidas_atlas"):
                            "<b>Generar mapa</b>. El mapa solo se hace al pulsar ese botón y se descarga solo al terminar. Puedes cambiar de provincia y repetir; los datos se guardan en caché.</div>"),
                     dd_prov, tb_motor, dd_cal, W.HBox([dd_anio]), dd_dem, t_tit, t_sub, t_aut,
                     W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (Overture Maps, Esri Land Cover y GeoNames para picos):</span>"),
-                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu]), html_gpu,
+                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu]), html_gpu, caja_gpu,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel); return dict(provincia=dd_prov, motor=tb_motor, generar=generar, panel=panel)
