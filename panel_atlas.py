@@ -44,6 +44,11 @@ def uso_gpu():
 AZUL = "#1a73e8"
 
 
+def letrero_azul(html):
+    """Recuadro azul bien visible para avisar de que la GPU está activa."""
+    return (f"<div style='font:13px sans-serif;color:#0b57d0;background:#e8f0fe;border-left:4px solid {AZUL};padding:6px 10px;width:500px'>{html}</div>")
+
+
 def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buena (5000 px)", titulo=None, subtitulo=None, autor=None,
                 blender=None, gpu=False, carpeta="salidas_atlas", trabajo="trabajo_atlas", carpeta_datos="datos_atlas", progreso=None,
                 carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, max_poblados=140, ancho_cm=60, escala=None):
@@ -85,9 +90,9 @@ def mostrar(carpeta="salidas_atlas"):
     cb_pic.observe(cambia_pic, names="value")
     n_pob = W.BoundedIntText(value=140, min=10, max=400, description="máx. poblados", layout=W.Layout(width="210px"), style={"description_width": "100px"})
     n_cm = W.BoundedIntText(value=60, min=20, max=200, description="ancho impresión (cm)", layout=W.Layout(width="260px"), style={"description_width": "150px"})
-    cb_gpu = W.Checkbox(value=bool(estado["gpu"]), description="Usar GPU si hay (Blender)", indent=False, disabled=not estado["gpu"])
-    html_gpu = W.HTML(f"<span style='font:12px sans-serif;color:#2a7'>GPU detectada: {estado['gpu']}</span>" if estado["gpu"] else
-                      "<span style='font:12px sans-serif;color:#a60'>Sin GPU en esta sesión (Entorno de ejecución → Cambiar tipo de entorno → GPU T4): Blender irá por CPU, más lento.</span>")
+    # La casilla solo aparece si hay GPU (si no, saldría gris y no se podría marcar). Con GPU viene marcada; desmarcarla fuerza la CPU.
+    cb_gpu = W.Checkbox(value=True, description="Usar la GPU (Blender)", indent=False)
+    html_gpu = W.HTML()
     # Indicador azul del uso de la GPU (solo con Blender y si la sesión tiene GPU): se actualiza cada segundo mientras se genera
     barra_gpu = W.FloatProgress(value=0, min=0, max=100, description="Uso de GPU", bar_style="info", layout=W.Layout(width="520px"),
                                 style={"description_width": "120px", "bar_color": AZUL})
@@ -103,10 +108,23 @@ def mostrar(carpeta="salidas_atlas"):
     def prog(f, t=""):
         barra.value = max(0.0, min(1.0, f)); etq.value = f"<span style='font:12px sans-serif;color:#333'><b>{int(barra.value * 100)} %</b> · {t}</span>"
 
-    def cambia_motor(_):
-        cb_gpu.layout.display = html_gpu.layout.display = "" if tb_motor.value == "blender" else "none"
-        caja_gpu.layout.display = "" if tb_motor.value == "blender" and estado["gpu"] else "none"
-    tb_motor.observe(cambia_motor, names="value"); cambia_motor(None)
+    def actualiza_gpu(redetectar=False):
+        """Pone el aviso de GPU según el estado real: letrero azul si hay GPU y se usará, aviso naranja si no hay."""
+        if redetectar: estado["gpu"] = nombre_gpu()
+        gpu, blender = estado["gpu"], tb_motor.value == "blender"
+        cb_gpu.layout.display = "" if blender and gpu else "none"
+        html_gpu.layout.display = "" if blender else "none"
+        caja_gpu.layout.display = "" if blender and gpu and cb_gpu.value else "none"
+        if not gpu:
+            html_gpu.value = ("<span style='font:12px sans-serif;color:#a60'>Sin GPU en esta sesión (Entorno de ejecución → Cambiar tipo de entorno → GPU T4): "
+                              "Blender irá por CPU, más lento. Al cambiar el entorno se reinicia: vuelve a ejecutar las celdas.</span>")
+        elif cb_gpu.value:
+            html_gpu.value = letrero_azul(f"<b>GPU activa:</b> {gpu}. Blender renderizará con la GPU (OptiX/CUDA); el uso se verá abajo mientras genera.")
+        else:
+            html_gpu.value = f"<span style='font:12px sans-serif;color:#555'>GPU detectada ({gpu}) pero desmarcada: Blender usará la CPU.</span>"
+
+    def cambia_motor(_): actualiza_gpu(redetectar=tb_motor.value == "blender")
+    tb_motor.observe(cambia_motor, names="value"); cb_gpu.observe(lambda _: actualiza_gpu(), names="value"); actualiza_gpu()
 
     def vigilar_gpu(parar, pico):
         """Hilo: lee nvidia-smi cada segundo y pinta el uso en la barra azul hasta que `parar` se activa."""
@@ -115,8 +133,10 @@ def mostrar(carpeta="salidas_atlas"):
             u = uso_gpu()
             if u:
                 pico[0] = max(pico[0], u[0]); barra_gpu.value = u[0]
-                etq_gpu.value = (f"<span style='font:12px sans-serif;color:{AZUL}'><b>{nombre} en uso: {u[0]:.0f} %</b> · memoria {u[1]:.1f} / {u[2]:.1f} GB"
-                                 f" · máximo {pico[0]:.0f} %</span>")
+                if pico[0] < 5:
+                    etq_gpu.value = letrero_azul(f"<b>GPU lista:</b> {nombre}. Esperando a que Blender empiece a renderizar…")
+                else:
+                    etq_gpu.value = letrero_azul(f"<b>GPU funcionando:</b> {nombre} · uso {u[0]:.0f} % · memoria {u[1]:.1f} / {u[2]:.1f} GB · máximo {pico[0]:.0f} %")
             parar.wait(1.0)
 
     def descargar(arch):
@@ -136,6 +156,7 @@ def mostrar(carpeta="salidas_atlas"):
 
     def generar(_):
         b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
+        actualiza_gpu(redetectar=True)                      # por si la GPU se activó después de mostrar el panel
         parar, pico, hilo = threading.Event(), [0.0], None
         if tb_motor.value == "blender" and estado["gpu"] and cb_gpu.value:
             hilo = threading.Thread(target=vigilar_gpu, args=(parar, pico), daemon=True); hilo.start()
@@ -167,7 +188,7 @@ def mostrar(carpeta="salidas_atlas"):
             finally:
                 if hilo:
                     parar.set(); hilo.join(3); barra_gpu.value = 0
-                    etq_gpu.value = f"<span style='font:12px sans-serif;color:{AZUL}'>GPU en reposo · uso máximo durante el render: <b>{pico[0]:.0f} %</b></span>"
+                    etq_gpu.value = letrero_azul(f"GPU en reposo · uso máximo durante el render: <b>{pico[0]:.0f} %</b>")
         b_gen.disabled = False
     b_gen.on_click(generar)
 

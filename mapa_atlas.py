@@ -125,6 +125,9 @@ def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_rende
         subprocess.run(mb._comando_blender(f"{carp}/params.json", None if blender in (True, "auto") else blender), capture_output=True, text=True)
     if r.returncode or not os.path.exists(out_png):
         print(r.stdout[-1500:], r.stderr[-2500:]); raise SystemExit("falló el render de Blender")
+    if gpu and r.stdout:                                    # confirma si Blender de verdad usó la GPU (render_bl.py imprime «GPU: OPTIX [...]»)
+        lg = [l for l in r.stdout.splitlines() if l.startswith("GPU:")]
+        print("  " + (f"Blender usó la {lg[-1]}" if lg else "Blender no encontró la GPU: renderizó con la CPU"))
     ren = np.asarray(Image.open(out_png).convert("RGB").resize((w2, h2), Image.LANCZOS)).astype(np.float32)
     # calibración: en terreno llano la luz de Blender debe devolver el color tal cual (así el verde de las llanuras no se «quema»)
     gy, gx = np.gradient(ndi.gaussian_filter(z0, 2.0), cs)
