@@ -24,17 +24,43 @@ def provincias():
     return [(n.title().replace(" De ", " de ").replace(" Del ", " del "), n) for n in nombres]
 
 
+def _nvidia_smi():
+    """Ruta de nvidia-smi (en Colab puede no estar en el PATH del kernel), o None."""
+    import shutil
+    for c in (shutil.which("nvidia-smi"), "/usr/bin/nvidia-smi", "/opt/bin/nvidia-smi", "/usr/local/nvidia/bin/nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi"):
+        if c and os.path.exists(c): return c
+    return None
+
+
 def nombre_gpu():
-    try:
-        r = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=10)
-        return r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else None
-    except Exception: return None
+    """Nombre de la GPU de la sesión (p. ej. «Tesla T4») o None. Prueba nvidia-smi, el controlador de NVIDIA y, si hace falta, torch."""
+    smi = _nvidia_smi()
+    if smi:
+        for args in (["--query-gpu=name", "--format=csv,noheader"], ["-L"]):
+            try:
+                r = subprocess.run([smi, *args], capture_output=True, text=True, timeout=15)
+                lin = r.stdout.strip().splitlines()
+                if r.returncode == 0 and lin:
+                    return lin[0].split(":", 1)[1].split("(UUID")[0].strip() if args == ["-L"] else lin[0].strip()
+            except Exception: pass
+    try:                                                    # controlador cargado aunque nvidia-smi no responda
+        import glob
+        for f in glob.glob("/proc/driver/nvidia/gpus/*/information"):
+            for l in open(f):
+                if l.startswith("Model:"): return l.split(":", 1)[1].strip()
+    except Exception: pass
+    if os.environ.get("COLAB_GPU") == "1" or os.path.exists("/dev/nvidia0"):
+        try:
+            import torch
+            if torch.cuda.is_available(): return torch.cuda.get_device_name(0)
+        except Exception: pass
+    return None
 
 
 def uso_gpu():
     """(uso %, memoria usada GB, memoria total GB) de la GPU según nvidia-smi, o None si no hay GPU."""
     try:
-        r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+        r = subprocess.run([_nvidia_smi() or "nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True, timeout=5)
         u, mu, mt = [float(v) for v in r.stdout.strip().splitlines()[0].split(",")]
         return u, mu / 1024, mt / 1024
@@ -116,8 +142,9 @@ def mostrar(carpeta="salidas_atlas"):
         html_gpu.layout.display = "" if blender else "none"
         caja_gpu.layout.display = "" if blender and gpu and cb_gpu.value else "none"
         if not gpu:
-            html_gpu.value = ("<span style='font:12px sans-serif;color:#a60'>Sin GPU en esta sesión (Entorno de ejecución → Cambiar tipo de entorno → GPU T4): "
-                              "Blender irá por CPU, más lento. Al cambiar el entorno se reinicia: vuelve a ejecutar las celdas.</span>")
+            html_gpu.value = ("<div style='font:12px sans-serif;color:#a60;width:520px'><b>Esta sesión no tiene GPU</b>, y por eso no sale el letrero azul ni la barra "
+                              "de uso de GPU: Blender irá por la CPU, más lento.<br>Para activarla: <b>Entorno de ejecución → Cambiar tipo de entorno → T4 GPU → Guardar</b>. "
+                              "La sesión se reinicia, así que vuelve a ejecutar todas las celdas.</div>")
         elif cb_gpu.value:
             html_gpu.value = letrero_azul(f"<b>GPU activa:</b> {gpu}. Blender renderizará con la GPU (OptiX/CUDA); el uso se verá abajo mientras genera.")
         else:
@@ -202,4 +229,10 @@ def mostrar(carpeta="salidas_atlas"):
                     W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (Overture Maps, Esri Land Cover y GeoNames para picos):</span>"),
                     W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu]), html_gpu, caja_gpu,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
-    display(panel); return dict(provincia=dd_prov, motor=tb_motor, generar=generar, panel=panel)
+    display(panel)
+    global controles                                        # para usarlos desde código: pa.controles["provincia"], etc.
+    controles = dict(provincia=dd_prov, motor=tb_motor, generar=generar, panel=panel)
+    # no devuelve nada: si devolviera el diccionario, Colab lo imprimiría entero debajo del panel
+
+
+controles = None
