@@ -210,7 +210,7 @@ def _lineas(geom):
 def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="datos_atlas", anio=2024, dem="cop30",
             ign=True, ancho=5000, formato=(5, 4), motor="python", blender=None, muestras=48, gpu=False, ancho_render=3600,
             azimut=315, elevacion=26, exageracion=None, exageracion_py=None, sol=4.2, ambiente=0.75,
-            titulo=None, subtitulo=None, region=None, autor="Claude", ancho_cm=60, escala=None,
+            titulo=None, subtitulo=None, region=None, autor="@elisaurysuárez", ancho_cm=60, escala=None,
             carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, min_urbano_ha=2.5, max_poblados=140,
             gamma=0.72, calidad=93, reutilizar_render=False, mostrar=False):
     """Genera el mapa Atlas de `provincia` y devuelve la ruta del JPG.
@@ -507,7 +507,7 @@ if __name__ == "__main__":
     ap.add_argument("--ancho-render", type=int, default=3600); ap.add_argument("--osm", action="store_true", help="límite de OpenStreetMap en vez de IGN")
     ap.add_argument("--reutilizar-render", action="store_true", help="no vuelve a renderizar si ya hay un render de Blender guardado")
     ap.add_argument("--picos", type=int, default=0, help="cuántos picos rotular (GeoNames)")
-    ap.add_argument("--escala", type=int, help="denominador de la escala (p. ej. 100000)"); ap.add_argument("--autor", default="Claude")
+    ap.add_argument("--escala", type=int, help="denominador de la escala (p. ej. 100000)"); ap.add_argument("--autor", default="@elisaurysuárez")
     a = ap.parse_args()
     generar(a.provincia, a.salida, dem=a.dem, ancho=a.ancho, motor=a.motor, blender=a.blender, muestras=a.muestras, gpu=a.gpu,
             ancho_render=a.ancho_render, ign=not a.osm, escala=a.escala, autor=a.autor, picos=a.picos, reutilizar_render=a.reutilizar_render)

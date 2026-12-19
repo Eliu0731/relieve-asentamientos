@@ -153,7 +153,7 @@ def _componer(src, provincia, anio, autor, pal, pct=None, nombres=None, T=None, 
         y = ly + (285 + k * 90) * S
         dr.rectangle([lx, y, lx + 135 * S, y + 64 * S], fill=pal[c], outline=(225, 225, 225) if sum(pal[c]) > 650 else None)
         dr.text((lx + 185 * S, y - 6 * S), nombres[c], font=F("Regular", 72), fill=(20, 20, 20))
-    pie = T.get("pie") or (f"Fuente: Esri Land Cover {anio} (Sentinel-2, 10 m) y {mc.nombre_dem(dem)} | Límite: {fuente_lim}" + (f" | {autor}" if autor else "") + " | Blender+Claude")
+    pie = T.get("pie") or (f"Fuente: Esri Land Cover {anio} (Sentinel-2, 10 m) y {mc.nombre_dem(dem)} | Límite: {fuente_lim}" + f" | {autor or '@elisaurysuárez'}")
     tam = 56
     while tam > 30 and dr.textlength(pie, font=F("Regular", tam)) > 0.94 * CW: tam -= 1          # que el pie quepa siempre en el ancho
     centro(pie, (CH / S) - 150, F("Regular", tam), fill=(30, 30, 30))

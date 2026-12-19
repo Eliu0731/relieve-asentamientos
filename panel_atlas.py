@@ -42,7 +42,7 @@ def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buen
     sal = os.path.join(carpeta, f"atlas_{mc._slug(provincia)}.jpg")
     P(0.08, "Descargando cobertura, relieve, carreteras y poblados (la primera vez tarda; después queda en caché)…")
     ma.generar(provincia, salida=sal, trabajo=trabajo, carpeta_datos=carpeta_datos, anio=anio, dem=dem, ancho=ancho, motor=motor, blender=blender,
-               muestras=muestras, gpu=gpu, ancho_render=ancho_r, titulo=titulo or None, subtitulo=subtitulo or None, autor=autor or "Claude",
+               muestras=muestras, gpu=gpu, ancho_render=ancho_r, titulo=titulo or None, subtitulo=subtitulo or None, autor=autor or "@elisaurysuárez",
                carreteras=carreteras, rios=rios, poblados=poblados, picos=picos, urbano=urbano, agua=agua, max_poblados=max_poblados, ancho_cm=ancho_cm,
                escala=escala, mostrar=False)
     P(1.0, "Listo"); return sal
@@ -61,7 +61,7 @@ def mostrar(carpeta="salidas_atlas"):
     dd_dem = W.Dropdown(options=list(DEMS.items()), value="cop30", description="Relieve (DEM)", layout=ancho, style=est)
     t_tit = W.Text(value="", description="Título", placeholder="vacío = nombre de la provincia", layout=ancho, style=est)
     t_sub = W.Text(value="", description="Subtítulo", placeholder="vacío = «PROVINCIA · REGIÓN …»", layout=ancho, style=est)
-    t_aut = W.Text(value="", description="Elaborado por", placeholder="vacío = Claude", layout=ancho, style=est)
+    t_aut = W.Text(value="", description="Elaborado por", placeholder="vacío = @elisaurysuárez", layout=ancho, style=est)
     cb_car = W.Checkbox(value=True, description="Carreteras", indent=False); cb_rio = W.Checkbox(value=True, description="Ríos", indent=False)
     cb_pob = W.Checkbox(value=True, description="Poblados", indent=False); cb_urb = W.Checkbox(value=True, description="Zonas urbanas", indent=False)
     cb_agu = W.Checkbox(value=True, description="Agua (lagos, embalses)", indent=False)

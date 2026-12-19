@@ -343,7 +343,7 @@ def generar(provincia, salida=None, trabajo="trabajo_cobertura", anio=2024, dem=
         img.paste(Image.new("RGB", sil.size, (0, 0, 0)), (int(CW - 640 * S), int(CH_ - 470 * S)), sil)
         for k, c in enumerate(pal):
             r_, c_ = divmod(k, 4); dr.rectangle([CW - (380 - c_ * 62) * S, CH_ - (470 - r_ * 62) * S, CW - (322 - c_ * 62) * S, CH_ - (412 - r_ * 62) * S], fill=pal[c])
-    cred = f"Fuente: Esri Land Cover {anio} (Sentinel-2, 10 m) y {nombre_dem(dem)} | Límite: {fuente_lim}" + (f" | {autor}" if autor else "") + " | Blender+Claude"
+    cred = f"Fuente: Esri Land Cover {anio} (Sentinel-2, 10 m) y {nombre_dem(dem)} | Límite: {fuente_lim}" + f" | {autor or '@elisaurysuárez'}"
     centro(cred, (CH_ / S) - 170, F("Regular", 62), fill=(30, 30, 30))
     extra = cc.fuentes_capas(pueblos, picos, montanas, rios, construida)
     if extra: centro("Capas: " + "; ".join(extra), (CH_ / S) - 90, F("Regular", 62), fill=(30, 30, 30))
