@@ -1,4 +1,5 @@
 """Panel interactivo (ipywidgets) para Colab: elegir la provincia de una lista y generar su mapa Atlas.
+Nada se genera al mostrar el panel: el mapa se hace solo al pulsar «Generar mapa» y el JPG se descarga solo al terminar.
 
     import panel_atlas as pa
     pa.mostrar()
@@ -72,7 +73,6 @@ def mostrar(carpeta="salidas_atlas"):
     n_pob = W.BoundedIntText(value=140, min=10, max=400, description="máx. poblados", layout=W.Layout(width="210px"), style={"description_width": "100px"})
     n_cm = W.BoundedIntText(value=60, min=20, max=200, description="ancho impresión (cm)", layout=W.Layout(width="260px"), style={"description_width": "150px"})
     cb_gpu = W.Checkbox(value=bool(estado["gpu"]), description="Usar GPU si hay (Blender)", indent=False, disabled=not estado["gpu"])
-    cb_desc = W.Checkbox(value=True, description="Descargar al terminar", indent=False)
     html_gpu = W.HTML(f"<span style='font:12px sans-serif;color:#2a7'>GPU detectada: {estado['gpu']}</span>" if estado["gpu"] else
                       "<span style='font:12px sans-serif;color:#a60'>Sin GPU en esta sesión (Entorno de ejecución → Cambiar tipo de entorno → GPU T4): Blender irá por CPU, más lento.</span>")
     b_gen = W.Button(description="Generar mapa", button_style="primary", icon="map", layout=W.Layout(width="200px"))
@@ -92,9 +92,14 @@ def mostrar(carpeta="salidas_atlas"):
     def descargar(arch):
         try:
             from google.colab import files
-            for a in arch:
-                if os.path.exists(a): files.download(a)
-        except ImportError: print("(fuera de Colab: los archivos quedan en", os.path.abspath(carpeta), ")")
+        except ImportError:
+            print("(fuera de Colab: los archivos quedan en", os.path.abspath(carpeta), ")"); return
+        for a in arch:
+            if not os.path.exists(a): continue
+            try:
+                print(f"Descargando {os.path.basename(a)}…"); files.download(a)
+            except Exception as e:
+                print(f"No se pudo descargar solo ({e!r:.120}). Está en la carpeta {carpeta}/ del panel Archivos, o usa el botón Descargar de abajo.")
 
     def refrescar_hist():
         hist.options = sorted(f for f in os.listdir(carpeta) if f.endswith((".png", ".jpg")) and not f.startswith("_")) if os.path.isdir(carpeta) else []
@@ -121,7 +126,7 @@ def mostrar(carpeta="salidas_atlas"):
                 im = Image.open(sal); im.thumbnail((1400, 1200)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
                 print(f"Listo en {(time.time() - t0) / 60:.1f} min: {os.path.basename(sal)}")
                 refrescar_hist(); barra.bar_style = "success"; prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min")
-                if cb_desc.value: descargar([sal])
+                descargar([sal])                     # siempre se descarga al terminar
             except BaseException as e:
                 if isinstance(e, KeyboardInterrupt): raise
                 barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
@@ -134,9 +139,9 @@ def mostrar(carpeta="salidas_atlas"):
             if hist.value: descargar([os.path.join(carpeta, hist.value)])
     b_redesc.on_click(redescargar); refrescar_hist()
     panel = W.VBox([W.HTML("<h3>Mapas Atlas de provincias</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia, el motor de relieve y las capas, y pulsa "
-                           "<b>Generar mapa</b>. Puedes cambiar de provincia y repetir; los datos se guardan en caché.</div>"),
+                           "<b>Generar mapa</b>. El mapa solo se hace al pulsar ese botón y se descarga solo al terminar. Puedes cambiar de provincia y repetir; los datos se guardan en caché.</div>"),
                     dd_prov, tb_motor, dd_cal, W.HBox([dd_anio]), dd_dem, t_tit, t_sub, t_aut,
                     W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (Overture Maps, Esri Land Cover y GeoNames para picos):</span>"),
-                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu, cb_desc]), html_gpu,
+                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu]), html_gpu,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel); return dict(provincia=dd_prov, motor=tb_motor, generar=generar, panel=panel)

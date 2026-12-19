@@ -10,7 +10,7 @@ escala (km y millas), escala numérica y créditos. **Solo cambia el nombre de l
 
 ## Uso rápido
 
-En Google Colab: pulsa el botón **Abrir en Colab** de arriba (abre `mapas_atlas_colab.ipynb`), ejecuta las celdas y elige la provincia en la lista desplegable.
+En Google Colab: pulsa el botón **Abrir en Colab** de arriba (abre `mapas_atlas_colab.ipynb`), ejecuta las celdas y elige la provincia en la lista desplegable. El mapa solo se genera al pulsar **Generar mapa** y el JPG se descarga solo al terminar.
 
 En terminal:
 
