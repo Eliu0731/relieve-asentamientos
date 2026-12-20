@@ -105,7 +105,28 @@ def _poligono_mask(polys, tr, X0, Y1, cs, w, h, SS=2):
     return mk
 
 
-def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar=False):
+def _correr_blender(cmd, progreso=None, f0=0.35, f1=0.85):
+    """Corre Blender leyendo su salida en vivo: mueve la barra con «Sample n/m» y, si se interrumpe la celda, cierra Blender."""
+    import re
+    P = progreso or (lambda f, t="": None)
+    lineas = []
+    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    try:
+        for l in pr.stdout:
+            lineas.append(l.rstrip()); del lineas[:-400]
+            m = re.search(r"Sample (\d+)/(\d+)", l)
+            if m:
+                n, t = int(m.group(1)), max(int(m.group(2)), 1)
+                falta = re.search(r"Remaining:([\d:.]+)", l)
+                P(f0 + (f1 - f0) * n / t, f"Blender renderizando: muestra {n}/{t}" + (f" · faltan ≈{falta.group(1).split('.')[0]}" if falta else ""))
+        pr.wait()
+    finally:
+        if pr.poll() is None: pr.kill(); pr.wait()
+    out = "\n".join(lineas)
+    return subprocess.CompletedProcess(cmd, pr.returncode, out, out)
+
+
+def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar=False, progreso=None):
     import mapa_blender as mb
     os.makedirs(carp, exist_ok=True); h2, w2 = z0.shape
     Image.fromarray(np.dstack([rgb, alfa]), "RGBA").save(f"{carp}/color.png")
@@ -122,7 +143,7 @@ def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_rende
               open(f"{carp}/params.json", "w"))
     if os.path.exists(out_png) and not reutilizar: os.remove(out_png)
     r = subprocess.CompletedProcess([], 0, "", "") if (reutilizar and os.path.exists(out_png)) else \
-        subprocess.run(mb._comando_blender(f"{carp}/params.json", None if blender in (True, "auto") else blender), capture_output=True, text=True)
+        _correr_blender(mb._comando_blender(f"{carp}/params.json", None if blender in (True, "auto") else blender), progreso)
     if r.returncode or not os.path.exists(out_png):
         print(r.stdout[-1500:], r.stderr[-2500:]); raise SystemExit("falló el render de Blender")
     if gpu and r.stdout:                                    # confirma si Blender de verdad usó la GPU (render_bl.py imprime «GPU: OPTIX [...]»)
@@ -215,16 +236,20 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
             azimut=315, elevacion=26, exageracion=None, exageracion_py=None, sol=4.2, ambiente=0.75,
             titulo=None, subtitulo=None, region=None, autor="@elisaurysuárez", ancho_cm=60, escala=None,
             carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, min_urbano_ha=2.5, max_poblados=140,
-            gamma=0.72, calidad=93, reutilizar_render=False, mostrar=False):
+            gamma=0.72, calidad=93, reutilizar_render=False, mostrar=False, progreso=None):
     """Genera el mapa Atlas de `provincia` y devuelve la ruta del JPG.
 
     motor: «python» (sombreado propio) o «blender» (Cycles; `blender` = ruta al ejecutable, o None para usar el módulo bpy).
     ancho: píxeles del lienzo; formato: proporción (5, 4). ancho_cm: ancho de impresión con el que se calcula la escala numérica
-    (o `escala` = denominador fijo, p. ej. 100000, y entonces se informa el ancho de impresión necesario)."""
+    (o `escala` = denominador fijo, p. ej. 100000, y entonces se informa el ancho de impresión necesario).
+    progreso: función opcional f(fracción 0–1, texto) para la barra del panel."""
+    _prog = progreso or (lambda f, t="": None)
     mc.FUENTE_LIMITES = dict(archivo=os.path.join(AQUI, "provincias.gpkg"), campo="TOPONIMIA") if ign else None
     slug = mc._slug(provincia); salida = salida or f"atlas_{slug}.jpg"
     os.makedirs(carpeta_datos, exist_ok=True)
+    _prog(0.08, "Descargando cobertura y relieve (la primera vez tarda; después queda en caché)…")
     D = mc.cargar_datos(provincia, trabajo, anio, dem, ())
+    _prog(0.30, "Datos listos; preparando colores…")
     lc, z, X0, Y1, W, H, RES, K, polys, tr = (D[k] for k in ("lc", "z", "X0", "Y1", "W", "H", "RES", "K", "polys", "tr"))
     h2, w2 = H // K, W // K; cs = float(RES * K)
     if K > 1:
@@ -264,11 +289,12 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
         rgb = rgb * (1 - a[..., None]) + np.array(col, np.float32) * a[..., None]
 
     # ---- relieve ----
+    _prog(0.35, "Renderizando el relieve con Blender…" if motor == "blender" else "Calculando el sombreado del relieve…")
     z0 = ndi.gaussian_filter(z, 1.0)
     if motor == "blender":
         alfa = np.asarray(Image.fromarray((ndi.binary_dilation(mask_g, iterations=4) * 255).astype(np.uint8)))
         rel = _render_blender(np.clip(rgb, 0, 255).astype(np.uint8), alfa, z0, cs, os.path.abspath(f"{trabajo}/{slug}_atlas_bl"), blender,
-                              muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar_render)
+                              muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar_render, progreso=_prog)
         relieve_txt = "Relieve sombreado renderizado con Blender (Cycles) a partir del modelo digital de elevación"
         img_rel = Image.fromarray(rel)
     else:
@@ -294,6 +320,7 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
     mask_c = _poligono_mask(polys, tr, X0, Y1, m_px, mw, mh, SS=SS).resize((mw, mh), Image.LANCZOS)
     mapa = rel_c.copy()
 
+    _prog(0.86, "Dibujando carreteras, ríos, poblados y textos (descarga Overture la primera vez)…")
     # ---- carreteras y ríos (capas de transparencia, dentro del límite) ----
     from capas_cobertura import geom_utm
     geom = geom_utm(D)
@@ -492,6 +519,7 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
     cursor -= 46 * u
     fk = _fuente("Medium", 30 * u); _texto_esp(dr, cx0, cursor, "REPÚBLICA DOMINICANA", fk, PARDO, 7 * u)
 
+    _prog(0.97, "Guardando el JPG…")
     lienzo.save(salida, quality=calidad, subsampling=0, dpi=(CW / (ancho_cm / 2.54),) * 2)
     print("listo:", salida, f"({CW}×{CH} px)")
     if mostrar:

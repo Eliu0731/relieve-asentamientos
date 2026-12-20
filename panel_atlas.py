@@ -38,7 +38,7 @@ def nombre_gpu():
     if smi:
         for args in (["--query-gpu=name", "--format=csv,noheader"], ["-L"]):
             try:
-                r = subprocess.run([smi, *args], capture_output=True, text=True, timeout=15)
+                r = subprocess.run([smi, *args], capture_output=True, text=True, timeout=4)
                 lin = r.stdout.strip().splitlines()
                 if r.returncode == 0 and lin:
                     return lin[0].split(":", 1)[1].split("(UUID")[0].strip() if args == ["-L"] else lin[0].strip()
@@ -49,7 +49,7 @@ def nombre_gpu():
             for l in open(f):
                 if l.startswith("Model:"): return l.split(":", 1)[1].strip()
     except Exception: pass
-    if os.environ.get("COLAB_GPU") == "1" or os.path.exists("/dev/nvidia0"):
+    if os.path.exists("/dev/nvidia0"):                    # torch solo si de verdad hay un dispositivo NVIDIA (importarlo tarda)
         try:
             import torch
             if torch.cuda.is_available(): return torch.cuda.get_device_name(0)
@@ -61,7 +61,7 @@ def uso_gpu():
     """(uso %, memoria usada GB, memoria total GB) de la GPU según nvidia-smi, o None si no hay GPU."""
     try:
         r = subprocess.run([_nvidia_smi() or "nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=5)
+                           capture_output=True, text=True, timeout=3)
         u, mu, mt = [float(v) for v in r.stdout.strip().splitlines()[0].split(",")]
         return u, mu / 1024, mt / 1024
     except Exception: return None
@@ -88,14 +88,14 @@ def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buen
     ma.generar(provincia, salida=sal, trabajo=trabajo, carpeta_datos=carpeta_datos, anio=anio, dem=dem, ancho=ancho, motor=motor, blender=blender,
                muestras=muestras, gpu=gpu, ancho_render=ancho_r, titulo=titulo or None, subtitulo=subtitulo or None, autor=autor or "@elisaurysuárez",
                carreteras=carreteras, rios=rios, poblados=poblados, picos=picos, urbano=urbano, agua=agua, max_poblados=max_poblados, ancho_cm=ancho_cm,
-               escala=escala, mostrar=False)
+               escala=escala, mostrar=False, progreso=P)
     P(1.0, "Listo"); return sal
 
 
 def mostrar(carpeta="salidas_atlas"):
     import ipywidgets as W
     from IPython.display import display, Image as IPImage, clear_output
-    estado = dict(blender=None, gpu=nombre_gpu())
+    estado = dict(blender=None, gpu=None)                  # la GPU solo se busca al elegir Blender (o al generar con Blender)
     est = {"description_width": "120px"}; ancho = W.Layout(width="440px")
     dd_prov = W.Dropdown(options=provincias(), description="Provincia", layout=ancho, style=est)
     tb_motor = W.ToggleButtons(options=[("Relieve rápido (Python)", "python"), ("Relieve con Blender (Cycles)", "blender")], description="Motor",
@@ -136,8 +136,9 @@ def mostrar(carpeta="salidas_atlas"):
 
     def actualiza_gpu(redetectar=False):
         """Pone el aviso de GPU según el estado real: letrero azul si hay GPU y se usará, aviso naranja si no hay."""
-        if redetectar: estado["gpu"] = nombre_gpu()
-        gpu, blender = estado["gpu"], tb_motor.value == "blender"
+        blender = tb_motor.value == "blender"
+        if redetectar and blender: estado["gpu"] = nombre_gpu()
+        gpu = estado["gpu"]
         cb_gpu.layout.display = "" if blender and gpu else "none"
         html_gpu.layout.display = "" if blender else "none"
         caja_gpu.layout.display = "" if blender and gpu and cb_gpu.value else "none"
@@ -151,7 +152,7 @@ def mostrar(carpeta="salidas_atlas"):
             html_gpu.value = f"<span style='font:12px sans-serif;color:#555'>GPU detectada ({gpu}) pero desmarcada: Blender usará la CPU.</span>"
 
     def cambia_motor(_): actualiza_gpu(redetectar=tb_motor.value == "blender")
-    tb_motor.observe(cambia_motor, names="value"); cb_gpu.observe(lambda _: actualiza_gpu(), names="value"); actualiza_gpu()
+    tb_motor.observe(cambia_motor, names="value"); cb_gpu.observe(lambda _: actualiza_gpu(), names="value"); actualiza_gpu()   # con Python no toca la GPU
 
     def vigilar_gpu(parar, pico):
         """Hilo: lee nvidia-smi cada segundo y pinta el uso en la barra azul hasta que `parar` se activa."""
@@ -183,9 +184,10 @@ def mostrar(carpeta="salidas_atlas"):
 
     def generar(_):
         b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
-        actualiza_gpu(redetectar=True)                      # por si la GPU se activó después de mostrar el panel
+        usa_blender = tb_motor.value == "blender"
+        if usa_blender: actualiza_gpu(redetectar=True)      # la GPU solo entra con Blender
         parar, pico, hilo = threading.Event(), [0.0], None
-        if tb_motor.value == "blender" and estado["gpu"] and cb_gpu.value:
+        if usa_blender and estado["gpu"] and cb_gpu.value:
             hilo = threading.Thread(target=vigilar_gpu, args=(parar, pico), daemon=True); hilo.start()
         with out:
             clear_output(); prov, t0 = dd_prov.value, time.time()
@@ -197,9 +199,12 @@ def mostrar(carpeta="salidas_atlas"):
                     except ImportError:
                         import mapa_blender as mb
                         print("Instalando Blender (una sola vez por sesión, ≈1 min)…"); estado["blender"] = mb.instalar_blender()
+                if usa_blender and not (estado["gpu"] and cb_gpu.value):
+                    print("Aviso: Blender sin GPU renderiza con la CPU y puede tardar mucho (decenas de minutos). "
+                          "Para ir rápido usa «Relieve rápido (Python)» o activa la GPU T4.")
                 print(f"Generando el mapa Atlas de {dd_prov.label} ({dd_anio.value})…")
                 sal = generar_una(prov, tb_motor.value, dd_anio.value, dd_dem.value, dd_cal.value, t_tit.value.strip() or None, t_sub.value.strip() or None,
-                                  t_aut.value.strip() or None, blender=estado["blender"], gpu=bool(cb_gpu.value and estado["gpu"]), carpeta=carpeta, progreso=prog,
+                                  t_aut.value.strip() or None, blender=estado["blender"], gpu=bool(usa_blender and cb_gpu.value and estado["gpu"]), carpeta=carpeta, progreso=prog,
                                   carreteras=cb_car.value, rios=cb_rio.value, poblados=cb_pob.value, picos=(n_pic.value if cb_pic.value else 0), urbano=cb_urb.value, agua=cb_agu.value,
                                   max_poblados=n_pob.value, ancho_cm=n_cm.value)
                 from PIL import Image
@@ -209,14 +214,16 @@ def mostrar(carpeta="salidas_atlas"):
                 refrescar_hist(); barra.bar_style = "success"; prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min")
                 descargar([sal])                     # siempre se descarga al terminar
             except BaseException as e:
-                if isinstance(e, KeyboardInterrupt): raise
+                if isinstance(e, KeyboardInterrupt):
+                    barra.bar_style = "warning"; etq.value = "<span style='font:12px sans-serif;color:#a60'>Detenido</span>"; print("Detenido.")
+                    return
                 barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
                 print("Falló:", repr(e)[:300]); traceback.print_exc()
             finally:
                 if hilo:
                     parar.set(); hilo.join(3); barra_gpu.value = 0
                     etq_gpu.value = letrero_azul(f"GPU en reposo · uso máximo durante el render: <b>{pico[0]:.0f} %</b>")
-        b_gen.disabled = False
+                b_gen.disabled = False                      # el botón vuelve a quedar activo aunque se detenga o falle
     b_gen.on_click(generar)
 
     def redescargar(_):
