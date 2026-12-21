@@ -77,7 +77,7 @@ def letrero_azul(html):
 
 def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buena (5000 px)", titulo=None, subtitulo=None, autor=None,
                 blender=None, gpu=False, carpeta="salidas_atlas", trabajo="trabajo_atlas", carpeta_datos="datos_atlas", progreso=None,
-                carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, max_poblados=140, ancho_cm=60, escala=None, sombra=True):
+                carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, max_poblados=140, ancho_cm=60, escala=None):
     """Genera UN mapa Atlas y devuelve la ruta del JPG."""
     import mapa_atlas as ma, mapa_cobertura as mc
     P = progreso or (lambda f, t="": None)
@@ -88,7 +88,7 @@ def generar_una(provincia, motor="python", anio=2024, dem="cop30", calidad="buen
     ma.generar(provincia, salida=sal, trabajo=trabajo, carpeta_datos=carpeta_datos, anio=anio, dem=dem, ancho=ancho, motor=motor, blender=blender,
                muestras=muestras, gpu=gpu, ancho_render=ancho_r, titulo=titulo or None, subtitulo=subtitulo or None, autor=autor or "@elisaurysuárez",
                carreteras=carreteras, rios=rios, poblados=poblados, picos=picos, urbano=urbano, agua=agua, max_poblados=max_poblados, ancho_cm=ancho_cm,
-               escala=escala, mostrar=False, progreso=P, sombra=sombra)
+               escala=escala, mostrar=False, progreso=P)
     P(1.0, "Listo"); return sal
 
 
@@ -109,7 +109,6 @@ def mostrar(carpeta="salidas_atlas"):
     cb_car = W.Checkbox(value=True, description="Carreteras", indent=False); cb_rio = W.Checkbox(value=True, description="Ríos", indent=False)
     cb_pob = W.Checkbox(value=True, description="Poblados", indent=False); cb_urb = W.Checkbox(value=True, description="Zonas urbanas", indent=False)
     cb_agu = W.Checkbox(value=True, description="Agua (lagos, embalses)", indent=False)
-    cb_som = W.Checkbox(value=True, description="Sombra sobre el papel", indent=False)
     cb_pic = W.Checkbox(value=False, description="Picos", indent=False)
     n_pic = W.BoundedIntText(value=5, min=1, max=20, description="cuántos", layout=W.Layout(width="150px"), style={"description_width": "60px"})
     n_pic.layout.display = "none"
@@ -207,7 +206,7 @@ def mostrar(carpeta="salidas_atlas"):
                 sal = generar_una(prov, tb_motor.value, dd_anio.value, dd_dem.value, dd_cal.value, t_tit.value.strip() or None, t_sub.value.strip() or None,
                                   t_aut.value.strip() or None, blender=estado["blender"], gpu=bool(usa_blender and cb_gpu.value and estado["gpu"]), carpeta=carpeta, progreso=prog,
                                   carreteras=cb_car.value, rios=cb_rio.value, poblados=cb_pob.value, picos=(n_pic.value if cb_pic.value else 0), urbano=cb_urb.value, agua=cb_agu.value,
-                                  max_poblados=n_pob.value, ancho_cm=n_cm.value, sombra=cb_som.value)
+                                  max_poblados=n_pob.value, ancho_cm=n_cm.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(sal); im.thumbnail((1400, 1200)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -235,7 +234,7 @@ def mostrar(carpeta="salidas_atlas"):
                            "<b>Generar mapa</b>. El mapa solo se hace al pulsar ese botón y se descarga solo al terminar. Puedes cambiar de provincia y repetir; los datos se guardan en caché.</div>"),
                     dd_prov, tb_motor, dd_cal, W.HBox([dd_anio]), dd_dem, t_tit, t_sub, t_aut,
                     W.HTML("<span style='font:12px sans-serif;color:#555'>Capas (Overture Maps, Esri Land Cover y GeoNames para picos):</span>"),
-                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([cb_som]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu]), html_gpu, caja_gpu,
+                    W.HBox([cb_car, cb_rio, cb_pob]), W.HBox([cb_pic, n_pic]), W.HBox([cb_urb, cb_agu]), W.HBox([n_pob, n_cm]), W.HBox([cb_gpu]), html_gpu, caja_gpu,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel)
     global controles                                        # para usarlos desde código: pa.controles["provincia"], etc.
