@@ -29,7 +29,7 @@ generar("Valverde", motor="python", ancho=5000, ancho_cm=60)
 
 Opciones útiles de `generar`: `titulo`, `subtitulo`, `region`, `autor`, `dem` (`cop30`, `gem15`, `terrarium`), `anio` (2017–2024),
 `escala` (denominador fijo), `carreteras/rios/poblados/urbano/agua` (`True`/`False`), `picos` (número de picos a rotular, 0 = apagado; cimas de GeoNames), `max_poblados`, `gamma` (más bajo = más
-amarillo y pardo), `min_urbano_ha`, `exageracion`, `azimut`, `elevacion`.
+amarillo y pardo), `min_urbano_ha`, `exageracion`, `azimut`, `elevacion`, `sombra` (sombra de la provincia sobre el papel, opuesta al sol; `True` por defecto) y `sombra_fuerza`.
 
 ## Motores de relieve
 

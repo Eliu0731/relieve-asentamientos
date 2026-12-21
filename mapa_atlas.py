@@ -126,20 +126,27 @@ def _correr_blender(cmd, progreso=None, f0=0.35, f1=0.85):
     return subprocess.CompletedProcess(cmd, pr.returncode, out, out)
 
 
-def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar=False, progreso=None):
+def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar=False, progreso=None,
+                   sombra=True, marco=None):
     import mapa_blender as mb
     os.makedirs(carp, exist_ok=True); h2, w2 = z0.shape
     Image.fromarray(np.dstack([rgb, alfa]), "RGBA").save(f"{carp}/color.png")
     dentro = z0[alfa > 127]
     p99 = float(np.percentile(dentro, 99) - np.percentile(dentro, 1)) if dentro.size else 300.0
     zmin = float(np.percentile(dentro, 0.5)) if dentro.size else 0.0
+    zbajo = float(dentro.min()) if dentro.size else zmin
     np.save(f"{carp}/height.npy", z0.astype(np.float32)); json.dump({"w": w2, "h": h2, "cs": cs}, open(f"{carp}/meta.json", "w"))
     ex = exageracion if exageracion else float(np.clip(3.0 * (1500 / max(p99, 100)) ** 0.6, 3.0, 9.0))
     paso = max(1, math.ceil(math.sqrt(w2 * h2 / 3.5e6)))
     print(f"relieve útil {p99:.0f} m -> exageración ×{ex:.1f}; malla cada {cs*paso:.0f} m; render {ancho_render} px, {muestras} muestras")
-    out_png = f"{carp}/render.png"
-    json.dump(dict(carpeta=carp, salida=out_png, ancho=ancho_render, muestras=muestras, paso=paso, azimut=azimut, elevacion=elevacion,
-                   exageracion=ex, sol=sol, ambiente=ambiente, gpu=gpu, zmin=zmin, suelo=False, marco=[1.0, 1.0], desplaza=0.0),
+    out_png = f"{carp}/render.png"; alfa_png = f"{carp}/render_terreno.png"
+    # con sombra: suelo que solo recibe la sombra y un marco algo más grande que la provincia para que la sombra quepa;
+    # después se recorta el centro (el terreno) y la sombra sale de comparar las dos pasadas (con y sin suelo)
+    mf = (marco or MARCO_SOMBRA) if sombra else 1.0
+    json.dump(dict(carpeta=carp, salida=out_png, ancho=int(round(ancho_render * mf)), muestras=muestras, paso=paso, azimut=azimut, elevacion=elevacion,
+                   exageracion=ex, sol=sol, ambiente=ambiente, gpu=gpu, zmin=zmin, suelo=bool(sombra), marco=[mf, mf], desplaza=0.0,
+                   separacion_m=max(5.0, (zmin - zbajo) * ex + 5.0),   # el suelo, por debajo de lo más bajo de la provincia (no tapa nada)
+                   **({"alfa_salida": alfa_png} if sombra else {})),
               open(f"{carp}/params.json", "w"))
     if os.path.exists(out_png) and not reutilizar: os.remove(out_png)
     r = subprocess.CompletedProcess([], 0, "", "") if (reutilizar and os.path.exists(out_png)) else \
@@ -149,14 +156,25 @@ def _render_blender(rgb, alfa, z0, cs, carp, blender, muestras, gpu, ancho_rende
     if gpu and r.stdout:                                    # confirma si Blender de verdad usó la GPU (render_bl.py imprime «GPU: OPTIX [...]»)
         lg = [l for l in r.stdout.splitlines() if l.startswith("GPU:")]
         print("  " + (f"Blender usó la {lg[-1]}" if lg else "Blender no encontró la GPU: renderizó con la CPU"))
-    ren = np.asarray(Image.open(out_png).convert("RGB").resize((w2, h2), Image.LANCZOS)).astype(np.float32)
+    full = Image.open(out_png).convert("RGBA"); sombra_bl = None
+    if sombra:
+        FW_, FH_ = full.size; bx, by = FW_ * (1 - 1 / mf) / 2, FH_ * (1 - 1 / mf) / 2
+        caja = (int(round(bx)), int(round(by)), int(round(FW_ - bx)), int(round(FH_ - by)))
+        if os.path.exists(alfa_png):                         # sombra = lo opaco del render con suelo menos el terreno
+            a_t = np.asarray(Image.open(alfa_png).convert("RGBA").resize(full.size, Image.BILINEAR), np.float32)[..., 3]
+            sh = np.clip(np.asarray(full, np.float32)[..., 3] - a_t, 0, 255)
+            yy, xx = np.mgrid[0:FH_, 0:FW_].astype(np.float32)   # se desvanece en los bordes del marco para que no haya cortes
+            borde = np.minimum(np.minimum(xx, FW_ - 1 - xx) / max(bx, 1), np.minimum(yy, FH_ - 1 - yy) / max(by, 1))
+            sombra_bl = Image.fromarray((sh * np.clip(borde, 0, 1)).astype(np.uint8))
+        full = full.crop(caja)
+    ren = np.asarray(full.convert("RGB").resize((w2, h2), Image.LANCZOS)).astype(np.float32)
     # calibración: en terreno llano la luz de Blender debe devolver el color tal cual (así el verde de las llanuras no se «quema»)
     gy, gx = np.gradient(ndi.gaussian_filter(z0, 2.0), cs)
     llano = (np.hypot(gx, gy) < 0.02) & (alfa > 127) & (rgb.sum(-1) > 30)
     if llano.sum() > 500:
         r = np.median(ren[llano] / np.maximum(rgb[llano].astype(np.float32), 1.0), axis=0)
         print("  calibración de brillo (llano):", np.round(r, 2)); ren = ren / np.clip(r, 0.3, 3.0)
-    return np.clip(ren, 0, 255).astype(np.uint8)
+    return np.clip(ren, 0, 255).astype(np.uint8), sombra_bl
 
 
 # ------------------------------------------------------------------ tipografía ---
@@ -225,6 +243,30 @@ def _papel(CW, CH, semilla=7):
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
 
 
+MARCO_SOMBRA = 1.2   # con Blender y sombra, el render abarca 1,2 veces la provincia para que la sombra quepa (cuesta ~45 % más de render)
+
+
+def _sombra_papel(lienzo, capa, x, y, fuerza=0.45):
+    """Oscurece el papel de `lienzo` con la capa L `capa` (0–255 = sin sombra–sombra plena) colocada en (x, y); recorta a los bordes."""
+    x, y = int(round(x)), int(round(y)); W_, H_ = lienzo.size
+    a0, b0 = max(0, x), max(0, y); a1, b1 = min(W_, x + capa.width), min(H_, y + capa.height)
+    if a1 <= a0 or b1 <= b0: return
+    s_ = np.asarray(capa.crop((a0 - x, b0 - y, a1 - x, b1 - y)), np.float32) / 255.0
+    reg = np.asarray(lienzo.crop((a0, b0, a1, b1)), np.float32) * (1.0 - fuerza * s_)[..., None]
+    lienzo.paste(Image.fromarray(np.clip(reg, 0, 255).astype(np.uint8)), (a0, b0))
+
+
+def _sombra_2d(mask_c, azimut, largo=0.016, difuso=0.012):
+    """Sombra «de recorte de papel» para el motor Python: la silueta desplazada en sentido contrario al sol y difuminada.
+    Devuelve (capa L, margen): la capa empieza `margen` px a la izquierda y arriba del recuadro del mapa."""
+    t = max(mask_c.size); d = largo * t; r = max(1.0, difuso * t)
+    ang = math.radians(azimut + 180.0); dx, dy = d * math.sin(ang), -d * math.cos(ang)   # el norte arriba: la sombra va hacia azimut+180
+    mg = int(math.ceil(d + 3 * r)) + 2
+    capa = Image.new("L", (mask_c.width + 2 * mg, mask_c.height + 2 * mg), 0)
+    capa.paste(mask_c, (int(round(mg + dx)), int(round(mg + dy))))
+    return capa.filter(ImageFilter.GaussianBlur(r)), mg
+
+
 def _lineas(geom):
     if geom.is_empty: return []
     return [geom] if geom.geom_type == "LineString" else [g for g in getattr(geom, "geoms", []) if g.geom_type == "LineString"]
@@ -236,13 +278,16 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
             azimut=315, elevacion=26, exageracion=None, exageracion_py=None, sol=4.2, ambiente=0.75,
             titulo=None, subtitulo=None, region=None, autor="@elisaurysuárez", ancho_cm=60, escala=None,
             carreteras=True, rios=True, poblados=True, picos=0, urbano=True, agua=True, min_urbano_ha=2.5, max_poblados=140,
-            gamma=0.72, calidad=93, reutilizar_render=False, mostrar=False, progreso=None):
+            gamma=0.72, calidad=93, reutilizar_render=False, mostrar=False, progreso=None,
+            sombra=True, sombra_fuerza=0.45):
     """Genera el mapa Atlas de `provincia` y devuelve la ruta del JPG.
 
     motor: «python» (sombreado propio) o «blender» (Cycles; `blender` = ruta al ejecutable, o None para usar el módulo bpy).
     ancho: píxeles del lienzo; formato: proporción (5, 4). ancho_cm: ancho de impresión con el que se calcula la escala numérica
     (o `escala` = denominador fijo, p. ej. 100000, y entonces se informa el ancho de impresión necesario).
-    progreso: función opcional f(fracción 0–1, texto) para la barra del panel."""
+    progreso: función opcional f(fracción 0–1, texto) para la barra del panel.
+    sombra: sombra de la provincia sobre el papel, opuesta al sol (`azimut`); con Blender la proyecta Cycles sobre un suelo invisible.
+    sombra_fuerza: cuánto oscurece el papel (0–1)."""
     _prog = progreso or (lambda f, t="": None)
     mc.FUENTE_LIMITES = dict(archivo=os.path.join(AQUI, "provincias.gpkg"), campo="TOPONIMIA") if ign else None
     slug = mc._slug(provincia); salida = salida or f"atlas_{slug}.jpg"
@@ -289,12 +334,14 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
         rgb = rgb * (1 - a[..., None]) + np.array(col, np.float32) * a[..., None]
 
     # ---- relieve ----
+    sombra_bl = None
     _prog(0.35, "Renderizando el relieve con Blender…" if motor == "blender" else "Calculando el sombreado del relieve…")
     z0 = ndi.gaussian_filter(z, 1.0)
     if motor == "blender":
         alfa = np.asarray(Image.fromarray((ndi.binary_dilation(mask_g, iterations=4) * 255).astype(np.uint8)))
-        rel = _render_blender(np.clip(rgb, 0, 255).astype(np.uint8), alfa, z0, cs, os.path.abspath(f"{trabajo}/{slug}_atlas_bl"), blender,
-                              muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar_render, progreso=_prog)
+        rel, sombra_bl = _render_blender(np.clip(rgb, 0, 255).astype(np.uint8), alfa, z0, cs, os.path.abspath(f"{trabajo}/{slug}_atlas_bl"), blender,
+                                         muestras, gpu, ancho_render, azimut, elevacion, exageracion, sol, ambiente, reutilizar_render, progreso=_prog,
+                                         sombra=sombra)
         relieve_txt = "Relieve sombreado renderizado con Blender (Cycles) a partir del modelo digital de elevación"
         img_rel = Image.fromarray(rel)
     else:
@@ -349,6 +396,14 @@ def generar(provincia, salida=None, trabajo="trabajo_atlas", carpeta_datos="dato
             a = Image.fromarray((np.asarray(cap, np.float32) * ml).astype(np.uint8))
             mapa.paste(Image.new("RGB", (mw, mh), col), (0, 0), a)
         if vias or rios_: fuentes.append("Overture Maps Foundation")
+    if sombra:                                                                  # sombra de la provincia sobre el papel
+        if sombra_bl is not None:                                               # Blender: la sombra que proyectó Cycles (marco ampliado)
+            fw, fh = int(round(mw * MARCO_SOMBRA)), int(round(mh * MARCO_SOMBRA))
+            capa = sombra_bl.resize((fw, fh), Image.BILINEAR).filter(ImageFilter.GaussianBlur(max(1.0, 1.5 * u)))
+            _sombra_papel(lienzo, capa, ox - (fw - mw) / 2, oy - (fh - mh) / 2, sombra_fuerza)
+        else:
+            capa, mg = _sombra_2d(mask_c, azimut)
+            _sombra_papel(lienzo, capa, ox - mg, oy - mg, sombra_fuerza)
     lienzo.paste(mapa, (ox, oy), mask_c)
     dr = ImageDraw.Draw(lienzo)
 
